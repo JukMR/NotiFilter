@@ -99,15 +99,17 @@ fun Context.request(permission: Permission, remove: Boolean = false) = try {
 }
 
 fun permissionsRequired(filters: List<Filter>) = buildList {
-    if (filters.any { it.action is Action.TAP_NOTIFICATION })
+    val actions = filters.flatMap { it.actions }
+
+    if (actions.any { it is Action.TAP_NOTIFICATION })
         add(Permission.ACCESSIBILITY_SERVICE)
 
-    if (filters.any { it.action is Action.ALERT || it.action is Action.REPLACE })
+    if (actions.any { it is Action.ALERT || it is Action.REPLACE })
         add(Permission.POST_NOTIFICATIONS)
 
-    if (filters.any { it.action is Action.DISTURB })
+    if (actions.any { it is Action.DISTURB })
         add(Permission.NOTIFICATION_POLICY)
 
-    if (filters.any { it.action is Action.DISMISS_STALE })
+    if (actions.any { it is Action.DISMISS_STALE })
         add(Permission.SCHEDULE_EXACT_ALARM)
 }

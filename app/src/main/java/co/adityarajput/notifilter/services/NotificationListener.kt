@@ -123,7 +123,7 @@ class NotificationListener : NotificationListenerService() {
     private var notifications: List<Notification> = emptyList()
 
     @Volatile
-    private var cooldowns: Map<Int, Long> = emptyMap()
+    private var cooldowns: Map<Pair<Int, Action>, Long> = emptyMap()
 
     override fun onCreate() {
         super.onCreate()
@@ -222,13 +222,36 @@ class NotificationListener : NotificationListenerService() {
             }
     }
 
+    private enum class ActionOutcome { EXECUTED, SKIPPED, FAILED }
+
     private fun executeFilterOnNotification(
         filter: Filter,
         sbn: StatusBarNotification,
         notification: Notification = Notification(sbn),
         intents: Intents = Intents(sbn),
     ): Boolean {
-        when (filter.action) {
+        var executed = false
+
+        for (action in filter.actions) {
+            when (executeAction(filter, action, sbn, notification, intents)) {
+                ActionOutcome.EXECUTED -> executed = true
+                ActionOutcome.SKIPPED, ActionOutcome.FAILED -> {}
+            }
+
+            if (action.isTerminal) break
+        }
+
+        return executed
+    }
+
+    private fun executeAction(
+        filter: Filter,
+        selectedAction: Action,
+        sbn: StatusBarNotification,
+        notification: Notification,
+        intents: Intents,
+    ): ActionOutcome {
+        when (selectedAction) {
             is Action.DISMISS -> dismissNotification(sbn.key, sbn.isClearable)
 
             is Action.TAP_NOTIFICATION ->
@@ -236,24 +259,24 @@ class NotificationListener : NotificationListenerService() {
                     intents.launchMain()
                 } catch (e: Exception) {
                     Logger.e("NotificationListener", "Failed to tap notification", e)
-                    return false
+                    return ActionOutcome.FAILED
                 }
 
             is Action.TAP_BUTTON ->
                 try {
                     intents.actions.entries.find {
-                        filter.action.buttonRegex.containsMatchIn(it.key)
+                        selectedAction.buttonRegex.containsMatchIn(it.key)
                     }?.value?.send()
                 } catch (e: Exception) {
                     Logger.e("NotificationListener", "Failed to tap button", e)
-                    return false
+                    return ActionOutcome.FAILED
                 }
 
             is Action.BATCH -> {
                 val zone = ZoneId.systemDefault()
                 val now = ZonedDateTime.now(zone)
                 val today = now.toLocalDate().atStartOfDay(zone)
-                var batchLength = (filter.action.batchLength * 3_600_000L).toLong()
+                var batchLength = (selectedAction.batchLength * 3_600_000L).toLong()
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     // INFO: While debugging, batch for minutes instead of hours
                     batchLength /= 60
@@ -266,7 +289,7 @@ class NotificationListener : NotificationListenerService() {
                 } else if (notifications.any { it.data == notification.data }) {
                     // TODO: The above condition does not use the updated `notification.matches(other, delay)` check.
                     Logger.d("NotificationListener", "Already batched")
-                    return false
+                    return ActionOutcome.SKIPPED
                 } else {
                     snoozeNotification(
                         sbn.key,
@@ -279,8 +302,8 @@ class NotificationListener : NotificationListenerService() {
                 val zone = ZoneId.systemDefault()
                 val now = ZonedDateTime.now(zone)
                 val delay =
-                    if (filter.action.delayLength != null)
-                        (filter.action.delayLength * 60_000L).toLong()
+                    if (selectedAction.delayLength != null)
+                        (selectedAction.delayLength * 60_000L).toLong()
                     else
                         now.until(
                             now.toLocalDate()
@@ -294,20 +317,22 @@ class NotificationListener : NotificationListenerService() {
                     Logger.d("NotificationListener", "Less than 1 second of delay")
                 } else if (notifications.any { notification.matches(it, delay) }) {
                     Logger.d("NotificationListener", "Already delayed")
-                    return false
+                    return ActionOutcome.SKIPPED
                 } else {
                     snoozeNotification(sbn.key, delay)
                 }
             }
 
             is Action.DEBOUNCE -> {
-                if (!cooldowns.containsKey(filter.id)) {
+                val cooldownKey = filter.id to selectedAction
+
+                if (!cooldowns.containsKey(cooldownKey)) {
                     Logger.d("NotificationListener", "Setting cooldown")
-                    cooldowns += filter.id to (System.currentTimeMillis() + (filter.action.cooldownLength * 60_000L).toLong())
-                    muteNotificationsWhileCooldown(filter)
+                    cooldowns += cooldownKey to (System.currentTimeMillis() + (selectedAction.cooldownLength * 60_000L).toLong())
+                    muteNotificationsWhileCooldown(filter, selectedAction)
                 } else {
                     Logger.i("NotificationListener", "Updating cooldown")
-                    cooldowns += filter.id to (System.currentTimeMillis() + (filter.action.cooldownLength * 60_000L).toLong())
+                    cooldowns += cooldownKey to (System.currentTimeMillis() + (selectedAction.cooldownLength * 60_000L).toLong())
                 }
             }
 
@@ -321,6 +346,9 @@ class NotificationListener : NotificationListenerService() {
             }
 
             is Action.ALERT -> {
+                // INFO: Filters restored from a backup or imported may never have been through
+                // the editor, which is the only other place that creates this channel
+                createAlertNotificationChannel()
                 notificationManager.notify(
                     Constants.ALERT_NOTIFICATION_ID,
                     NotificationCompat.Builder(this, Constants.ALERT_NOTIFICATION_CHANNEL_ID)
@@ -329,26 +357,34 @@ class NotificationListener : NotificationListenerService() {
                         .setAutoCancel(true).build(),
                 )
                 serviceScope.launch {
-                    delay(filter.action.alertLifespan.seconds)
+                    delay(selectedAction.alertLifespan.seconds)
                     notificationManager.cancel(Constants.ALERT_NOTIFICATION_ID)
                 }
             }
 
             is Action.DISTURB -> {
-                if (!cooldowns.containsKey(filter.id) && audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
-                    Logger.d("NotificationListener", "Disabling DND")
-                    cooldowns += filter.id to (System.currentTimeMillis() + (filter.action.pauseLength * 60_000L).toLong())
-                    snoozeNotification(sbn.key, 100)
-                    disableDNDWhileCooldown(filter)
+                val cooldownKey = filter.id to selectedAction
+
+                if (!cooldowns.containsKey(cooldownKey)) {
+                    if (audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
+                        Logger.d("NotificationListener", "Disabling DND")
+                        cooldowns += cooldownKey to (System.currentTimeMillis() + (selectedAction.pauseLength * 60_000L).toLong())
+                        snoozeNotification(sbn.key, 100)
+                        disableDNDWhileCooldown(filter, selectedAction)
+                    } else {
+                        // INFO: Nothing to disturb, and a cooldown without a cleanup loop would
+                        // never expire
+                        Logger.d("NotificationListener", "Ringer already normal")
+                    }
                 } else {
                     Logger.i("NotificationListener", "Extending disturbance")
-                    cooldowns += filter.id to (System.currentTimeMillis() + (filter.action.pauseLength * 60_000L).toLong())
+                    cooldowns += cooldownKey to (System.currentTimeMillis() + (selectedAction.pauseLength * 60_000L).toLong())
                 }
             }
 
             is Action.DISMISS_STALE -> {
                 serviceScope.launch {
-                    var retentionLength = (filter.action.retentionLength * 60_000L).toLong()
+                    var retentionLength = (selectedAction.retentionLength * 60_000L).toLong()
                     if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         // INFO: While debugging, retain for shorter intervals
                         retentionLength /= 5
@@ -376,12 +412,12 @@ class NotificationListener : NotificationListenerService() {
                     NotificationCompat
                         .Builder(this, Constants.getReplaceNotificationChannelId(filter.id))
                         .setContentTitle(
-                            filter.action.titleTemplate.replaceWithNotificationData(
+                            selectedAction.titleTemplate.replaceWithNotificationData(
                                 notification, allPackages,
                             ),
                         )
                         .setContentText(
-                            filter.action.contentTemplate.replaceWithNotificationData(
+                            selectedAction.contentTemplate.replaceWithNotificationData(
                                 notification, allPackages,
                             ),
                         )
@@ -394,7 +430,7 @@ class NotificationListener : NotificationListenerService() {
 
             is Action.READ -> {
                 TextToSpeech.speak(
-                    filter.action.speechTemplate.replaceWithNotificationData(
+                    selectedAction.speechTemplate.replaceWithNotificationData(
                         notification,
                         Cache.getAllPackages(packageManager),
                     ),
@@ -403,7 +439,7 @@ class NotificationListener : NotificationListenerService() {
             }
         }
 
-        return true
+        return ActionOutcome.EXECUTED
     }
 
     /**
@@ -434,26 +470,28 @@ class NotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun muteNotificationsWhileCooldown(filter: Filter) {
+    private fun muteNotificationsWhileCooldown(filter: Filter, action: Action) {
+        val cooldownKey = filter.id to action
         serviceScope.launch {
             delay(NOTIFICATION_SOUND_DURATION.milliseconds) // INFO: Wait for original notification sound
             Logger.d("NotificationListener", "Applying cooldown")
             setListenerHints(HINT_HOST_DISABLE_NOTIFICATION_EFFECTS)
             try {
                 while (true) {
-                    val cooldownEnd = cooldowns[filter.id] ?: break
+                    val cooldownEnd = cooldowns[cooldownKey] ?: break
                     if (System.currentTimeMillis() > cooldownEnd) break
                     delay(500.milliseconds)
                 }
             } finally {
                 Logger.d("NotificationListener", "Cooldown ended")
-                cooldowns -= filter.id
+                cooldowns -= cooldownKey
                 setListenerHints(0)
             }
         }
     }
 
-    private fun disableDNDWhileCooldown(filter: Filter) {
+    private fun disableDNDWhileCooldown(filter: Filter, action: Action) {
+        val cooldownKey = filter.id to action
         val originalInterruptionFilter = notificationManager.currentInterruptionFilter
         val originalRingerMode = audioManager.ringerMode
 
@@ -465,13 +503,13 @@ class NotificationListener : NotificationListenerService() {
         serviceScope.launch {
             try {
                 while (true) {
-                    val cooldownEnd = cooldowns[filter.id] ?: break
+                    val cooldownEnd = cooldowns[cooldownKey] ?: break
                     if (System.currentTimeMillis() > cooldownEnd) break
                     delay(500.milliseconds)
                 }
             } finally {
                 Logger.d("NotificationListener", "Disturbance ended")
-                cooldowns -= filter.id
+                cooldowns -= cooldownKey
 
                 audioManager.ringerMode = originalRingerMode
                 if (Build.VERSION.SDK_INT <= VANILLA_ICE_CREAM) {
