@@ -119,7 +119,7 @@ private fun Content(filters: List<Filter>) {
                                 ),
                             )
                             Text(
-                                it.action.verb(true, context),
+                                it.actions.joinToString(", ") { action -> action.verb(context) },
                                 style = TextStyle(
                                     GlanceTheme.colors.onPrimaryContainer,
                                     12.sp,
@@ -138,21 +138,21 @@ private val sampleFilters = listOf(
     Filter(
         App("Clock", "com.google.android.deskclock"),
         "Upcoming alarm",
-        Action.DISMISS,
+        listOf(Action.DISMISS),
         RegexTarget.TITLE,
         hits = 87,
     ),
     Filter(
         App("Gmail", "com.google.android.gm"),
         "Verify your identity",
-        Action.TAP_NOTIFICATION,
+        listOf(Action.TAP_NOTIFICATION),
         RegexTarget.CONTENT,
         enabled = false,
     ),
     Filter(
         App("WhatsApp", "com.whatsapp"),
         "Book Club",
-        Action.DELAY(),
+        listOf(Action.DELAY()),
         RegexTarget.AND,
         "^Bob",
         schedule = Schedule(start = 9 * 60, end = 17 * 60),
@@ -161,7 +161,7 @@ private val sampleFilters = listOf(
     Filter(
         App("Tumblr", "com.tumblr"),
         "poll",
-        Action.MUTE,
+        listOf(Action.MUTE),
         RegexTarget.CONTENT,
         hits = 17,
         widgetEnabled = true,

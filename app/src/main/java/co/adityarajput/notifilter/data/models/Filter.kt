@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import co.adityarajput.notifilter.utils.containsMatchIn
 import co.adityarajput.notifilter.utils.evaluateAgainst
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -17,7 +18,12 @@ data class Filter(
     // INFO: Can also hold an expression to be evaulated
     val regexPattern: String,
 
-    val action: Action,
+    // INFO: Stored as a JSON array, in execution order. The column keeps its old name so that
+    // existing databases can be migrated in place.
+    @SerialName("action")
+    @ColumnInfo(name = "action")
+    @Serializable(with = ActionListSerializer::class)
+    val actions: List<Action> = listOf(Action.DISMISS),
 
     val regexTarget: RegexTarget = RegexTarget.OR,
 

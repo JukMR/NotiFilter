@@ -5,12 +5,15 @@ import androidx.room.*
 import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import co.adityarajput.notifilter.data.models.Action
+import co.adityarajput.notifilter.data.models.ActionListSerializer
 import co.adityarajput.notifilter.data.models.Filter
 import co.adityarajput.notifilter.data.models.Notification
+import kotlinx.serialization.json.Json
 
 @Database(
     entities = [Filter::class, Notification::class],
-    version = 13,
+    version = 14,
     autoMigrations = [
         AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4),
         AutoMigration(4, 5), AutoMigration(5, 6),
@@ -92,10 +95,29 @@ abstract class NotiFilterDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // INFO: Rewrite each filter's single action into a JSON array of actions.
+                val rows = mutableListOf<Pair<Int, String>>()
+
+                db.query("SELECT id, action FROM filters").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getInt(0)
+                        val actions = listOf(Action.fromString(cursor.getString(1)))
+                        rows += id to Json.encodeToString(ActionListSerializer, actions)
+                    }
+                }
+
+                rows.forEach { (id, actions) ->
+                    db.execSQL("UPDATE filters SET action = ? WHERE id = ?", arrayOf<Any>(actions, id))
+                }
+            }
+        }
+
         fun getDatabase(context: Context): NotiFilterDatabase {
             return instance ?: synchronized(this) {
                 Room.databaseBuilder(context, NotiFilterDatabase::class.java, "notifilter_database")
-                    .addMigrations(MIGRATION_9_10)
+                    .addMigrations(MIGRATION_9_10, MIGRATION_13_14)
                     .build().also { instance = it }
             }
         }

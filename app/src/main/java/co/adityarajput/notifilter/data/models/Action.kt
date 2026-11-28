@@ -79,12 +79,9 @@ sealed class Action {
     @Serializable
     data class READ(val speechTemplate: String) : Action()
 
-    @Composable
-    fun verb(isGlance: Boolean = false, context: Context? = null): String {
-        @Composable
+    fun verb(context: Context): String {
         fun getString(@StringRes id: Int, vararg formatArgs: Any) =
-            if (isGlance) context!!.getString(id, *formatArgs)
-            else stringResource(id, *formatArgs)
+            context.getString(id, *formatArgs)
 
         return when (this) {
             is DISMISS -> getString(R.string.dismiss_short)
@@ -153,6 +150,14 @@ sealed class Action {
     )
 
     fun isOfType(it: Action) = this::class == it::class
+
+    /**
+     * Actions that consume the notification they act on. A filter should hold at most one of
+     * these, and it should be the last action, since nothing else can observe the notification
+     * afterwards.
+     */
+    val isTerminal: Boolean
+        get() = this is DISMISS || this is REPLACE || this is BATCH || this is DELAY
 
     companion object {
         val entries by lazy {
