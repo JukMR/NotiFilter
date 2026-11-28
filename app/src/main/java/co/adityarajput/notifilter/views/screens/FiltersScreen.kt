@@ -152,7 +152,7 @@ fun FiltersScreen(
                     ) {
                         Tile(
                             it.title,
-                            it.action.verb(),
+                            it.actions.joinToString(", ") { action -> action.verb(context) },
                             if (it.app == Any) stringResource(R.string.any_app)
                             else it.app.name.getFirst(30),
                             if (!it.enabled) stringResource(R.string.filter_disabled)
@@ -288,7 +288,7 @@ fun FiltersScreen(
                                         )
                                     },
                                 )
-                                if (it.action is Action.REPLACE)
+                                if (it.actions.any { action -> action is Action.REPLACE })
                                     DropdownMenuItem(
                                         { Text(stringResource(R.string.configure_notifications)) },
                                         {

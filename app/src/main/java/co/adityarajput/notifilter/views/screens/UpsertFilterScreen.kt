@@ -524,32 +524,40 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Normal,
     )
-    Action.entries.forEach {
+    Text(
+        stringResource(R.string.actions_hint),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Normal,
+    )
+    Action.entries.forEach { action ->
+        val selected = viewModel.state.values.hasAction(action)
+
         Row(
             Modifier
                 .fillMaxWidth()
-                .selectable((it == viewModel.state.values.action)) {
+                .toggleable(selected) { checked ->
                     viewModel.updateForm(
                         viewModel.state.page,
-                        viewModel.state.values.copy(action = it),
+                        if (checked) viewModel.state.values.withAction(action)
+                        else viewModel.state.values.withoutAction(action),
                     )
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RadioButton(
-                viewModel.state.values.action.isOfType(it),
+            Checkbox(
+                selected,
                 null,
                 Modifier.padding(horizontal = dimensionResource(R.dimen.padding_small)),
             )
             Text(
-                it.description(),
+                action.description(),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Normal,
             )
         }
         AnimatedVisibility(
-            it is Action.TAP_NOTIFICATION
-                    && viewModel.state.values.action is Action.TAP_NOTIFICATION
+            action is Action.TAP_NOTIFICATION
+                    && viewModel.state.values.hasAction(Action.TAP_NOTIFICATION)
                     && !hasPermissions.getValue(Permission.ACCESSIBILITY_SERVICE),
         ) {
             Column(
@@ -572,17 +580,17 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 }
             }
         }
-        AnimatedVisibility(it is Action.TAP_BUTTON && viewModel.state.values.action is Action.TAP_BUTTON) {
+        AnimatedVisibility(action is Action.TAP_BUTTON && viewModel.state.values.actions.any { it is Action.TAP_BUTTON }) {
             Column(
                 Modifier.fillMaxWidth(),
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 OutlinedTextField(
-                    (viewModel.state.values.action as? Action.TAP_BUTTON)?.buttonRegex ?: "",
+                    viewModel.state.values.findAction<Action.TAP_BUTTON>()?.buttonRegex ?: "",
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = Action.TAP_BUTTON(value)),
+                            viewModel.state.values.withAction(Action.TAP_BUTTON(value)),
                         )
                     },
                     Modifier.fillMaxWidth(),
@@ -596,14 +604,14 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 if (viewModel.state.error == FormError.INVALID_BUTTON_REGEX) ErrorText(R.string.invalid_regex)
             }
         }
-        AnimatedVisibility(it is Action.BATCH && viewModel.state.values.action is Action.BATCH) {
+        AnimatedVisibility(action is Action.BATCH && viewModel.state.values.actions.any { it is Action.BATCH }) {
             DurationInput(
-                (viewModel.state.values.action as? Action.BATCH)?.batchLength ?: 3.0,
+                viewModel.state.values.findAction<Action.BATCH>()?.batchLength ?: 3.0,
                 TimeUnit.HOURS,
                 { value ->
                     viewModel.updateForm(
                         viewModel.state.page,
-                        viewModel.state.values.copy(action = Action.BATCH(value)),
+                        viewModel.state.values.withAction(Action.BATCH(value)),
                     )
                 },
                 stringResource(R.string.batch_length),
@@ -611,22 +619,22 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 R.string.invalid_batch_length,
             )
         }
-        AnimatedVisibility(it is Action.DELAY && viewModel.state.values.action is Action.DELAY) {
+        AnimatedVisibility(action is Action.DELAY && viewModel.state.values.actions.any { it is Action.DELAY }) {
             Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = dimensionResource(R.dimen.padding_medium)),
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
-                val useDelayFor =
-                    (viewModel.state.values.action as? Action.DELAY)?.delayLength != null
+                val delayAction = viewModel.state.values.findAction<Action.DELAY>()
+                val useDelayFor = delayAction?.delayLength != null
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .selectable(!useDelayFor) {
                             viewModel.updateForm(
                                 viewModel.state.page,
-                                viewModel.state.values.copy(action = Action.DELAY()),
+                                viewModel.state.values.withAction(Action.DELAY()),
                             )
                         },
                     verticalAlignment = Alignment.CenterVertically,
@@ -648,7 +656,7 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                         .selectable(useDelayFor) {
                             viewModel.updateForm(
                                 viewModel.state.page,
-                                viewModel.state.values.copy(action = Action.DELAY(5.0)),
+                                viewModel.state.values.withAction(Action.DELAY(5.0)),
                             )
                         },
                     verticalAlignment = Alignment.CenterVertically,
@@ -666,12 +674,12 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 }
                 AnimatedVisibility(useDelayFor) {
                     DurationInput(
-                        (viewModel.state.values.action as? Action.DELAY)?.delayLength ?: 5.0,
+                        delayAction?.delayLength ?: 5.0,
                         TimeUnit.MINUTES,
                         { value ->
                             viewModel.updateForm(
                                 viewModel.state.page,
-                                viewModel.state.values.copy(action = Action.DELAY(value)),
+                                viewModel.state.values.withAction(Action.DELAY(value)),
                             )
                         },
                         stringResource(R.string.delay_length),
@@ -681,18 +689,18 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 }
             }
         }
-        AnimatedVisibility(it is Action.DEBOUNCE && viewModel.state.values.action is Action.DEBOUNCE) {
+        AnimatedVisibility(action is Action.DEBOUNCE && viewModel.state.values.actions.any { it is Action.DEBOUNCE }) {
             Column(
                 Modifier.fillMaxWidth(),
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 DurationInput(
-                    (viewModel.state.values.action as? Action.DEBOUNCE)?.cooldownLength ?: 2.0,
+                    viewModel.state.values.findAction<Action.DEBOUNCE>()?.cooldownLength ?: 2.0,
                     TimeUnit.MINUTES,
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = Action.DEBOUNCE(value)),
+                            viewModel.state.values.withAction(Action.DEBOUNCE(value)),
                         )
                     },
                     stringResource(R.string.cooldown_length),
@@ -707,7 +715,7 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 if (viewModel.state.error == FormError.CANT_DEBOUNCE_ANY) ErrorText(R.string.cant_debounce_any)
             }
         }
-        AnimatedVisibility(it is Action.ALERT && viewModel.state.values.action is Action.ALERT) {
+        AnimatedVisibility(action is Action.ALERT && viewModel.state.values.actions.any { it is Action.ALERT }) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -715,12 +723,12 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 DurationInput(
-                    (viewModel.state.values.action as? Action.ALERT)?.alertLifespan ?: 2.0,
+                    viewModel.state.values.findAction<Action.ALERT>()?.alertLifespan ?: 2.0,
                     TimeUnit.SECONDS,
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = Action.ALERT(value)),
+                            viewModel.state.values.withAction(Action.ALERT(value)),
                         )
                     },
                     stringResource(R.string.alert_lifespan),
@@ -744,18 +752,18 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 }
             }
         }
-        AnimatedVisibility(it is Action.DISTURB && viewModel.state.values.action is Action.DISTURB) {
+        AnimatedVisibility(action is Action.DISTURB && viewModel.state.values.actions.any { it is Action.DISTURB }) {
             Column(
                 Modifier.fillMaxWidth(),
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 DurationInput(
-                    (viewModel.state.values.action as? Action.DISTURB)?.pauseLength ?: 5.0,
+                    viewModel.state.values.findAction<Action.DISTURB>()?.pauseLength ?: 5.0,
                     TimeUnit.MINUTES,
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = Action.DISTURB(value)),
+                            viewModel.state.values.withAction(Action.DISTURB(value)),
                         )
                     },
                     stringResource(R.string.pause_length),
@@ -780,19 +788,19 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 }
             }
         }
-        AnimatedVisibility(it is Action.DISMISS_STALE && viewModel.state.values.action is Action.DISMISS_STALE) {
+        AnimatedVisibility(action is Action.DISMISS_STALE && viewModel.state.values.actions.any { it is Action.DISMISS_STALE }) {
             Column(
                 Modifier.fillMaxWidth(),
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 DurationInput(
-                    (viewModel.state.values.action as? Action.DISMISS_STALE)?.retentionLength
+                    viewModel.state.values.findAction<Action.DISMISS_STALE>()?.retentionLength
                         ?: 15.0,
                     TimeUnit.MINUTES,
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = Action.DISMISS_STALE(value)),
+                            viewModel.state.values.withAction(Action.DISMISS_STALE(value)),
                         )
                     },
                     stringResource(R.string.retention_length),
@@ -815,19 +823,19 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 }
             }
         }
-        AnimatedVisibility(it is Action.REPLACE && viewModel.state.values.action is Action.REPLACE) {
-            val action = (viewModel.state.values.action as? Action.REPLACE)
+        AnimatedVisibility(action is Action.REPLACE && viewModel.state.values.actions.any { it is Action.REPLACE }) {
+            val replaceAction = viewModel.state.values.findAction<Action.REPLACE>()
                 ?: Action.REPLACE($$"${app} - ${title}", $$"${content}")
             Column(
                 Modifier.fillMaxWidth(),
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 OutlinedTextField(
-                    action.titleTemplate,
+                    replaceAction.titleTemplate,
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = action.copy(titleTemplate = value)),
+                            viewModel.state.values.withAction(replaceAction.copy(titleTemplate = value)),
                         )
                     },
                     Modifier.fillMaxWidth(),
@@ -839,11 +847,11 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                     ),
                 )
                 OutlinedTextField(
-                    action.contentTemplate,
+                    replaceAction.contentTemplate,
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = action.copy(contentTemplate = value)),
+                            viewModel.state.values.withAction(replaceAction.copy(contentTemplate = value)),
                         )
                     },
                     Modifier.fillMaxWidth(),
@@ -883,19 +891,19 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
                 }
             }
         }
-        AnimatedVisibility(it is Action.READ && viewModel.state.values.action is Action.READ) {
-            val action = (viewModel.state.values.action as? Action.READ)
+        AnimatedVisibility(action is Action.READ && viewModel.state.values.actions.any { it is Action.READ }) {
+            val readAction = viewModel.state.values.findAction<Action.READ>()
                 ?: Action.READ($$"${title}: ${content}")
             Column(
                 Modifier.fillMaxWidth(),
                 Arrangement.spacedBy(dimensionResource(R.dimen.padding_medium)),
             ) {
                 OutlinedTextField(
-                    action.speechTemplate,
+                    readAction.speechTemplate,
                     { value ->
                         viewModel.updateForm(
                             viewModel.state.page,
-                            viewModel.state.values.copy(action = action.copy(speechTemplate = value)),
+                            viewModel.state.values.withAction(readAction.copy(speechTemplate = value)),
                         )
                     },
                     Modifier.fillMaxWidth(),
@@ -957,6 +965,8 @@ private fun ColumnScope.ActionPage(viewModel: UpsertFilterViewModel) {
             }
         }
     }
+    if (viewModel.state.error == FormError.MULTIPLE_TERMINAL_ACTIONS)
+        ErrorText(R.string.multiple_terminal_actions)
     HorizontalDivider()
     Text(
         stringResource(R.string.display_options),
@@ -1151,7 +1161,7 @@ private fun SchedulePage(viewModel: UpsertFilterViewModel) {
         }
     }
     if (viewModel.state.error == FormError.BLANK_FIELDS) ErrorText(R.string.empty_active_days)
-    if (viewModel.state.values.action.let { it is Action.DELAY && it.delayLength == null })
+    if (viewModel.state.values.actions.any { it is Action.DELAY && it.delayLength == null })
         Text(
             stringResource(R.string.delay_action_reminder),
             style = MaterialTheme.typography.labelLarge,

@@ -40,7 +40,7 @@ class UpsertFilterViewModel(
         val regexTarget: RegexTarget = RegexTarget.OR,
         val queryPattern: String = "",
         val secondaryQueryPattern: String = "",
-        val action: Action = Action.DISMISS,
+        val actions: List<Action> = listOf(Action.DISMISS),
         val schedule: Schedule = Schedule(),
         val historyEnabled: Boolean = true,
         val widgetEnabled: Boolean = false,
@@ -50,17 +50,32 @@ class UpsertFilterViewModel(
         constructor(filter: Filter) : this(
             filter.id, null, filter.app, filter.regexTarget,
             filter.regexPattern, filter.secondaryRegexPattern ?: "",
-            filter.action, filter.schedule, filter.historyEnabled, filter.widgetEnabled,
+            filter.actions, filter.schedule, filter.historyEnabled, filter.widgetEnabled,
             filter.priority, filter.cooldown,
         )
 
         fun toFilter() = Filter(
-            app, queryPattern, action, regexTarget,
+            // INFO: Terminal actions consume the notification, so they always run last
+            app, queryPattern, actions.sortedBy { it.isTerminal }, regexTarget,
             if (regexTarget == RegexTarget.AND) secondaryQueryPattern else null,
             schedule, true, historyEnabled, widgetEnabled,
             if (filterId == 0) Int.MAX_VALUE else priority, if (cooldown == 0L) null else cooldown,
             id = filterId,
         )
+
+        fun hasAction(action: Action) = actions.any { it.isOfType(action) }
+
+        fun withAction(action: Action) = copy(
+            actions = if (hasAction(action))
+                actions.map { if (it.isOfType(action)) action else it }
+            else actions + action,
+        )
+
+        fun withoutAction(action: Action) =
+            copy(actions = actions.filterNot { it.isOfType(action) })
+
+        inline fun <reified T : Action> findAction(): T? =
+            actions.filterIsInstance<T>().firstOrNull()
     }
 
     var state by mutableStateOf(
@@ -121,55 +136,62 @@ class UpsertFilterViewModel(
             }
 
             FormPage.ACTION -> {
-                when (values.action) {
-                    is Action.TAP_BUTTON -> {
-                        if (values.action.buttonRegex.isBlank())
-                            return FormError.BLANK_FIELDS
+                if (values.actions.isEmpty()) return FormError.BLANK_FIELDS
 
-                        if (!values.action.buttonRegex.isValidRegex())
-                            return FormError.INVALID_BUTTON_REGEX
-                    }
+                if (values.actions.count { it.isTerminal } > 1)
+                    return FormError.MULTIPLE_TERMINAL_ACTIONS
 
-                    /**
-                     * 30 minutes to 12 hours
-                     */
-                    is Action.BATCH if values.action.batchLength !in 0.5..12.0 -> return FormError.INVALID_BATCH_LENGTH
+                values.actions.forEach { action ->
+                    when (action) {
+                        is Action.TAP_BUTTON -> {
+                            if (action.buttonRegex.isBlank())
+                                return FormError.BLANK_FIELDS
 
-                    /**
-                     * One minute to one day
-                     */
-                    is Action.DELAY -> {
-                        if (values.action.delayLength != null && values.action.delayLength !in 1.0..24 * 60.0)
-                            return FormError.INVALID_DELAY_LENGTH
-                    }
+                            if (!action.buttonRegex.isValidRegex())
+                                return FormError.INVALID_BUTTON_REGEX
+                        }
 
-                    is Action.DEBOUNCE -> {
-                        if (values.app == Any)
-                            return FormError.CANT_DEBOUNCE_ANY
+                        /**
+                         * 30 minutes to 12 hours
+                         */
+                        is Action.BATCH if action.batchLength !in 0.5..12.0 -> return FormError.INVALID_BATCH_LENGTH
 
                         /**
                          * One minute to one day
                          */
-                        if (values.action.cooldownLength !in 1.0..24 * 60.0)
-                            return FormError.INVALID_COOLDOWN_LENGTH
+                        is Action.DELAY -> {
+                            if (action.delayLength != null && action.delayLength !in 1.0..24 * 60.0)
+                                return FormError.INVALID_DELAY_LENGTH
+                        }
+
+                        is Action.DEBOUNCE -> {
+                            if (values.app == Any)
+                                return FormError.CANT_DEBOUNCE_ANY
+
+                            /**
+                             * One minute to one day
+                             */
+                            if (action.cooldownLength !in 1.0..24 * 60.0)
+                                return FormError.INVALID_COOLDOWN_LENGTH
+                        }
+
+                        /**
+                         * One second to one minute
+                         */
+                        is Action.ALERT if action.alertLifespan !in 1.0..60.0 -> return FormError.INVALID_ALERT_LIFESPAN
+
+                        /**
+                         * One minute to one day
+                         */
+                        is Action.DISTURB if action.pauseLength !in 1.0..24 * 60.0 -> return FormError.INVALID_PAUSE_LENGTH
+
+                        /**
+                         * One minute to one day
+                         */
+                        is Action.DISMISS_STALE if action.retentionLength !in 1.0..24 * 60.0 -> return FormError.INVALID_RETENTION_LENGTH
+
+                        else -> {}
                     }
-
-                    /**
-                     * One second to one minute
-                     */
-                    is Action.ALERT if values.action.alertLifespan !in 1.0..60.0 -> return FormError.INVALID_ALERT_LIFESPAN
-
-                    /**
-                     * One minute to one day
-                     */
-                    is Action.DISTURB if values.action.pauseLength !in 1.0..24 * 60.0 -> return FormError.INVALID_PAUSE_LENGTH
-
-                    /**
-                     * One minute to one day
-                     */
-                    is Action.DISMISS_STALE if values.action.retentionLength !in 1.0..24 * 60.0 -> return FormError.INVALID_RETENTION_LENGTH
-
-                    else -> {}
                 }
             }
 
@@ -255,6 +277,7 @@ enum class FormError {
     INVALID_RETENTION_LENGTH,
     INVALID_TIME_RANGE,
     INVALID_FILTER_COOLDOWN_LENGTH,
+    MULTIPLE_TERMINAL_ACTIONS,
 }
 
 enum class FormWarning(val description: Int) {
