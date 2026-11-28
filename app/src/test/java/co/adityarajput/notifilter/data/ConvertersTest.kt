@@ -6,11 +6,25 @@ import kotlin.test.assertEquals
 
 class ConvertersTest {
     @Test
-    fun Converters_Action_roundtrip() {
+    fun Converters_Actions_roundtrip() {
         Converters().run {
             Action.entries.forEach {
-                assertEquals(it, toAction(fromAction(it)))
+                assertEquals(listOf(it), toActions(fromActions(listOf(it))))
             }
+
+            val actions = listOf(Action.ALERT(2.0), Action.DISMISS_STALE(15.0), Action.DISMISS)
+            assertEquals(actions, toActions(fromActions(actions)))
+        }
+    }
+
+    @Test
+    fun Converters_Actions_legacySingleAction() {
+        Converters().run {
+            assertEquals(listOf(Action.DISMISS), toActions("DISMISS"))
+            assertEquals(
+                listOf(Action.ALERT(2.0)),
+                toActions("ALERT(alertLifespan=2.0)"),
+            )
         }
     }
 

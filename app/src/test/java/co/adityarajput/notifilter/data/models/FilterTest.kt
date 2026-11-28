@@ -18,18 +18,18 @@ class FilterTest {
 
     private val emptyNotification = pollResultNotification.copy(title = "...", content = "...")
 
-    private val titleFilter = Filter(Any, "Poll", Action.MUTE, RegexTarget.TITLE)
+    private val titleFilter = Filter(Any, "Poll", listOf(Action.MUTE), RegexTarget.TITLE)
 
-    private val contentFilter = Filter(Any, "poll", Action.MUTE, RegexTarget.CONTENT)
+    private val contentFilter = Filter(Any, "poll", listOf(Action.MUTE), RegexTarget.CONTENT)
 
-    private val orFilter = Filter(Any, "Poll", Action.MUTE, RegexTarget.OR)
+    private val orFilter = Filter(Any, "Poll", listOf(Action.MUTE), RegexTarget.OR)
 
-    private val andFilter = Filter(Any, "Poll", Action.MUTE, RegexTarget.AND, "poll")
+    private val andFilter = Filter(Any, "Poll", listOf(Action.MUTE), RegexTarget.AND, "poll")
 
     private val expressionFilter = Filter(
         Any,
         """and(titleMatches("Poll"), contentMatches("poll"))""",
-        Action.MUTE,
+        listOf(Action.MUTE),
         RegexTarget.EXPRESSION,
     )
 
@@ -77,7 +77,7 @@ class FilterTest {
         val newFilteredByThis = newAndEmpty.copy(filterId = 0)
         val newFilteredByOther = newAndEmpty.copy(filterId = 1)
 
-        val withoutCooldown = Filter(Any, "", Action.DISMISS)
+        val withoutCooldown = Filter(Any, "", listOf(Action.DISMISS))
 
         assertTrue(withoutCooldown.isNotOnCooldown(listOf()))
         assertTrue(withoutCooldown.isNotOnCooldown(listOf(oldAndEmpty)))
